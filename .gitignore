@@ -4,3 +4,10 @@ submission.csv
 .ipynb_checkpoints/
 __pycache__/
 .DS_Store
+
+# large or regenerable outputs (rebuild with the commands in README.md)
+out*/*.npz
+out*/*.log
+*.log
+models*/
+vtuad_data/
