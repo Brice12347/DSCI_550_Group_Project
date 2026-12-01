@@ -1,15 +1,10 @@
 """Step A5: label-free realism check, synthetic vs test windows (uses only unlabelled test statistics)."""
-import sys
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import common as C  # noqa: E402
+import common as C
 
-LOW = C.FREQ <= 160
-HIGH = C.FREQ >= 1250
+LOW, HIGH = C.GROUPS["low"], C.GROUPS["high"]
 QS = [5, 10, 25, 50, 75, 90, 95]
 
 
@@ -19,12 +14,16 @@ def _grp_db(E, mask):
         return C.e2db(s)
 
 
+def peak_excess(a):
+    """Loudest minute minus the median minute, per window (dB)."""
+    return np.nanmax(a, axis=1) - np.nanmedian(a, axis=1)
+
+
 def stats(X):
     E = C.db2e(X)
     with np.errstate(all="ignore"):
-        bb = _grp_db(E, np.ones(C.N_BAND, bool))
+        bb = _grp_db(E, C.GROUPS["broadband"])
         lo, hi = _grp_db(E, LOW), _grp_db(E, HIGH)
-        ex = lambda a: np.nanmax(a, axis=1) - np.nanmedian(a, axis=1)  # noqa: E731
         bg = np.nanpercentile(X, 25, axis=1, keepdims=True)           # per-band p25 background (dB)
         Ebg = C.db2e(bg)
         obs = np.isfinite(E)
@@ -32,9 +31,9 @@ def stats(X):
         total = np.where(obs, E, 0).sum(axis=(1, 2))
         mean_level = C.e2db(np.nanmean(np.nansum(E, axis=2), axis=1))
     return pd.DataFrame({
-        "peak_broadband_excess_db": ex(bb),
-        "peak_low<160Hz_excess_db": ex(lo),
-        "peak_high>1.26kHz_excess_db": ex(hi),
+        "peak_broadband_excess_db": peak_excess(bb),
+        "peak_low<160Hz_excess_db": peak_excess(lo),
+        "peak_high>1.26kHz_excess_db": peak_excess(hi),
         "p25_excess_share": excess / total,
         "mean_level_db": mean_level,
     })
@@ -42,12 +41,14 @@ def stats(X):
 
 def main():
     _, Xt = C.load_test()
-    Xs = np.load(C.OUT_DIR / "train_sim.npz")["X"]
+    with np.load(C.OUT_DIR / "train_sim.npz") as d:
+        Xs = d["X"]
     rows = []
     st, ss = stats(Xt), stats(Xs)
     for col in st.columns:
         for name, d in [("test", st), ("synthetic", ss)]:
-            rows.append({"stat": col, "set": name, **{f"p{q}": np.nanpercentile(d[col], q) for q in QS}})
+            rows.append({"stat": col, "set": name,
+                         **{f"p{q}": np.nanpercentile(d[col], q) for q in QS}})
     res = pd.DataFrame(rows)
     res.to_csv(C.OUT_DIR / "realism.csv", index=False)
     pd.set_option("display.width", 200)
@@ -59,7 +60,7 @@ def main():
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    (C.FIG_DIR).mkdir(exist_ok=True)
+    C.FIG_DIR.mkdir(exist_ok=True)
     fig, axes = plt.subplots(1, len(st.columns), figsize=(16, 3.2))
     for ax, col in zip(axes, st.columns):
         a, b = st[col].dropna(), ss[col].dropna()

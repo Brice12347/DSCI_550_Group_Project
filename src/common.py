@@ -13,7 +13,8 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT
 ACOUSTICS_DIR = ROOT / "South_African_Real_Acoustics" / "acoustics"
-BASE_OUT = ROOT / "out"                      # windows.npz and the VTUAD library always live here
+BASE_OUT = ROOT / "out"                      # run-independent inputs (windows, VTUAD library) live here
+WINDOWS_NPZ = BASE_OUT / "windows.npz"
 RUN = os.environ.get("RUN", "")              # optional experiment tag: separate out_/models_/submissions_/figs_ dirs
 _sfx = f"_{RUN}" if RUN else ""
 OUT_DIR = ROOT / f"out{_sfx}"
@@ -25,6 +26,14 @@ BANDS = ["31.6", "39.8", "50.1", "63.1", "79.4", "100", "125.9", "158.5", "199.5
          "316.2", "398.1", "501.2", "631", "794.3", "1000", "1258.9", "1584.9", "1995.3",
          "2511.9", "3162.3", "3981.1", "5011.9", "6309.6", "7943.3"]
 FREQ = np.array([float(b) for b in BANDS])
+LOGF = np.log10(FREQ)
+GROUPS = {                                   # band masks over the 25 bands, shared by features and realism
+    "broadband": np.ones(len(BANDS), bool),
+    "low": FREQ <= 160,                      # 31.6-158.5 Hz
+    "mid": (FREQ >= 199) & (FREQ <= 1000),   # 200-1000 Hz
+    "high": FREQ >= 1250,                    # 1.26-7.9 kHz
+}
+G_NAMES = list(GROUPS)
 TOL = [f"TOL_{b}" for b in BANDS]
 N_MIN, N_BAND = 15, len(BANDS)
 META = ["site", "recorder", "sample_rate_hz", "t", "dur", "qc_duration_ge55", "qc_25band_finite"]
@@ -58,14 +67,13 @@ def site_files():
 
 def load_site(path):
     """Read one site file, keeping only provenance, QC flags and the 25 test bands."""
-    df = pd.read_parquet(path, columns=META + TOL)
-    assert all(c in df.columns for c in TOL)
+    df = pd.read_parquet(path, columns=META + TOL)      # raises if any band column is missing
     df["site_id"] = int(df["site"].iloc[0].split()[0])
     df["site_name"] = df["site"].iloc[0].split(" ", 1)[1].replace("_", " ")
     return df
 
 
-def _cut_recorder(minute, levels, dur, min_obs, max_overrun, gap_split):
+def _cut_recorder(minute, levels, min_obs, max_overrun, gap_split):
     """Cut 15-minute windows from one recorder's already-clean minute table.
 
     minute: int64 minute index (sorted, unique); levels: (n, 25) float32 with NaN for bad minutes.
@@ -101,7 +109,7 @@ def cut_windows(df, min_obs=12, max_overrun=3, gap_split=2):
     windows of 15 with stride 15, and keep windows with >= `min_obs` observed minutes. Windows may run
     up to `max_overrun` minutes past the end of a segment, so duty-cycled sites still contribute.
 
-    Returns dict with X (n,15,25), site_id, site_name, recorder, sample_rate_hz, start_minute.
+    Returns dict with X (n,15,25), site_id, recorder, sample_rate_hz, start_minute (None if no windows).
     """
     out = {k: [] for k in ["X", "site_id", "recorder", "sample_rate_hz", "start_minute"]}
     for rec, g in df.groupby("recorder", sort=False):
@@ -116,7 +124,7 @@ def cut_windows(df, min_obs=12, max_overrun=3, gap_split=2):
         bad |= (levels < 0).any(axis=1)                       # -156.5 dB sentinels (Richards Bay)
         bad |= ~np.isfinite(levels).all(axis=1)
         levels[bad] = np.nan
-        X, starts = _cut_recorder(minute, levels, g["dur"].to_numpy(), min_obs, max_overrun, gap_split)
+        X, starts = _cut_recorder(minute, levels, min_obs, max_overrun, gap_split)
         if len(X):
             out["X"].append(X)
             out["start_minute"].append(starts)
@@ -126,3 +134,26 @@ def cut_windows(df, min_obs=12, max_overrun=3, gap_split=2):
     if not out["X"]:
         return None
     return {k: np.concatenate(v) for k, v in out.items()}
+
+
+def metrics(y, p):
+    """Competition metric (1 - RMSE) plus RMSE, MAE and ROC AUC of the prediction against (y > 0)."""
+    from sklearn.metrics import mean_absolute_error, roc_auc_score
+    p = np.clip(p, 0, 1)
+    rmse = float(np.sqrt(np.mean((y - p) ** 2)))
+    try:
+        auc = float(roc_auc_score(y > 0, p))
+    except ValueError:                                   # constant prediction or single class
+        auc = float("nan")
+    return {"score_1_minus_rmse": 1 - rmse, "rmse": rmse, "mae": float(mean_absolute_error(y, p)), "auc": auc}
+
+
+def write_submission(ids, share, path):
+    """Write a validated Zindi submission (ID, share_added_vessel, score_added_vessel = share)."""
+    sample = pd.read_csv(DATA_DIR / "sample_submission.csv", dtype={"ID": str})
+    sub = sample[["ID"]].merge(pd.DataFrame({"ID": ids, "share_added_vessel": share}), on="ID", how="left")
+    sub["score_added_vessel"] = sub["share_added_vessel"]
+    vals = sub[["share_added_vessel", "score_added_vessel"]].to_numpy()
+    if len(sub) != len(sample) or not (np.isfinite(vals).all() and ((vals >= 0) & (vals <= 1)).all()):
+        raise ValueError("invalid submission: wrong row count, non-finite or out-of-range values")
+    sub.to_csv(path, index=False)

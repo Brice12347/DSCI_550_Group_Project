@@ -3,8 +3,6 @@
 Writes PNGs to figs/ and out/error_breakdown.json. Every number comes from out/*.
 """
 import json
-import sys
-from pathlib import Path
 
 import matplotlib
 matplotlib.use("Agg")
@@ -14,7 +12,6 @@ import pandas as pd  # noqa: E402
 from matplotlib.patches import FancyBboxPatch  # noqa: E402
 from sklearn.ensemble import RandomForestRegressor  # noqa: E402
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common as C  # noqa: E402
 import features as Fe  # noqa: E402
 import simulate as S  # noqa: E402
@@ -27,15 +24,15 @@ LABELS = {"mean": "Mean baseline", "rule_p25": "Rule: p25 excess share", "ridge"
           "rf_km": "Random forest + k-means", "hgb": "Gradient boosting", "mlp": "MLP", "mlp_km": "MLP + k-means"}
 
 
-def best_predictions(o):
-    """OOF predictions of the final blend if it exists, else of the best single model."""
+def best_model_name():
+    """The final blend (e.g. 'mlp+mlp_km') if blend.py has run, else the best single model."""
     bp = C.OUT_DIR / "blend_cv.json"
-    if bp.exists():
-        name = json.load(open(bp))["best"]
-        return name, np.mean([o[m] for m in name.split("+")], axis=0)
-    res = pd.read_csv(C.OUT_DIR / "cv_results.csv")
-    name = res.iloc[0]["model"]
-    return name, o[name]
+    return json.load(open(bp))["best"] if bp.exists() else pd.read_csv(C.OUT_DIR / "cv_results.csv").iloc[0]["model"]
+
+
+def blend_mean(store, name):
+    """Equal-weight mean of the named models' predictions in `store` (a dict / NpzFile)."""
+    return np.mean([store[m] for m in name.split("+")], axis=0)
 
 
 def fig_pipeline():
@@ -54,23 +51,24 @@ def fig_pipeline():
 
 
 def fig_synthetic_example():
-    d = np.load(C.OUT_DIR / "windows.npz")
-    keep = np.flatnonzero(S.screen_artifacts(d["X"], S.P["artifact_db"]) & (d["site_name"] == "Durban")
-                          & ~np.isnan(d["X"]).any(axis=(1, 2)))
+    with np.load(C.WINDOWS_NPZ) as d:
+        X, site_name = d["X"], d["site_name"]
+    durban = np.flatnonzero(site_name == "Durban")                  # screen only the rows we might pick
+    ok = S.screen_artifacts(X[durban], S.P["artifact_db"]) & ~np.isnan(X[durban]).any(axis=(1, 2))
     rng = np.random.default_rng(7)
-    Ebg = C.db2e(d["X"][keep[100]])
+    Ebg = C.db2e(X[durban[ok][100]])
     med = np.median(Ebg.sum(axis=1))
     while True:
-        Eadd, kind, snr = S.passage(rng, med)
+        Eadd, kind, _ = S.passage(rng, med)
         if kind == 1 and Eadd.sum() / (Eadd.sum() + Ebg.sum()) > 0.3:
             break
     Etot = Ebg + Eadd
     share = Eadd.sum() / Etot.sum()
     panels = [("Real background", Ebg), ("Added passage (small craft)", Eadd), ("Combined window", Etot)]
-    vals = [C.e2db(p) for _, p in panels]
     fig, axes = plt.subplots(1, 3, figsize=(12, 3.4), sharey=True)
-    for ax, (t, _), v in zip(axes, panels, vals):
-        v = np.where(np.isfinite(v), v, np.nan)
+    for ax, (t, E) in zip(axes, panels):
+        v = C.e2db(E)
+        v = np.where(np.isfinite(v), v, np.nan)                      # zero energy (outside the clip) -> blank
         im = ax.imshow(v.T, origin="lower", aspect="auto", cmap="Blues", extent=[0.5, 15.5, -0.5, 24.5])
         ax.set_title(t, fontsize=10); ax.set_xlabel("Minute"); ax.grid(False)
         fig.colorbar(im, ax=ax, label="dB", fraction=0.046)
@@ -80,20 +78,19 @@ def fig_synthetic_example():
 
 
 def fig_model_comparison():
-    res = pd.read_csv(C.OUT_DIR / "cv_results.csv").sort_values("score_1_minus_rmse")
-    bj = C.OUT_DIR / "blend_cv.json"
+    res = pd.read_csv(C.OUT_DIR / "cv_results.csv")
     names = [LABELS[m] for m in res.model]
     vals, errs = list(res.score_1_minus_rmse), list(res.fold_std_score)
-    if bj.exists():
-        b = json.load(open(bj))
-        names.append("Best blend"); vals.append(b["best_metrics"]["score_1_minus_rmse"]); errs.append(np.nan)
+    bj = C.OUT_DIR / "blend_cv.json"
+    if bj.exists():                                                  # the blend has no fold spread: no whisker
+        names.append("Best blend"); vals.append(json.load(open(bj))["best_metrics"]["score_1_minus_rmse"]); errs.append(0.0)
     order = np.argsort(vals)
     names, vals, errs = [names[i] for i in order], [vals[i] for i in order], [errs[i] for i in order]
     fig, ax = plt.subplots(figsize=(8, 4.2))
     cols = [GREEN if i == len(vals) - 1 else BLUE for i in range(len(vals))]
-    ax.barh(names, vals, xerr=np.nan_to_num(errs), color=cols, capsize=3, ecolor="#444")
+    ax.barh(names, vals, xerr=errs, color=cols, capsize=3, ecolor="#444")
     for i, (v, e) in enumerate(zip(vals, errs)):
-        ax.text(v + (0 if np.isnan(e) else e) + 0.006, i, f"{v:.3f}", va="center", fontsize=9)
+        ax.text(v + e + 0.006, i, f"{v:.3f}", va="center", fontsize=9)
     ax.set_xlim(min(vals) - 0.05, 1.0); ax.set_xlabel("1 − RMSE (pooled out-of-fold; whiskers = std across folds)")
     ax.set_title("Model comparison, site-held-out 5-fold CV")
     fig.savefig(FIG / "model_comparison.png", dpi=150, bbox_inches="tight"); plt.close(fig)
@@ -110,16 +107,19 @@ def fig_pred_vs_true(y, p, name):
 
 
 def error_breakdown(o, y, p):
-    rm = lambda m: float(np.sqrt(np.mean((y[m] - p[m]) ** 2)))  # noqa: E731
-    out = {"overall_rmse": rm(np.ones(len(y), bool))}
-    out["by_passage_type"] = {n: rm(o["ptype"] == k) for k, n in [(0, "background only (zero label)"),
-                                                                  (1, "small craft"), (2, "large ship")]}
-    bins = [-8, -4, 0, 4, 8, 12, 18.01]
-    snr = o["snr"]
+    def rm(m):
+        return float(np.sqrt(np.mean((y[m] - p[m]) ** 2)))
+
+    ptype, snr, site_name = o["ptype"], o["snr"], o["site_name"]
+    sites = sorted(set(site_name))
+    out = {"overall_rmse": float(np.sqrt(np.mean((y - p) ** 2)))}
+    out["by_passage_type"] = {n: rm(ptype == k) for k, n in [(0, "background only (zero label)"),
+                                                             (1, "small craft"), (2, "large ship")]}
+    bins = [-8, -4, 0, 4, 8, 12, 18.01]                              # last edge just above the simulator's max SNR
     out["by_snr_bin"] = {f"{bins[i]:g} to {bins[i + 1]:.0f} dB": rm((snr >= bins[i]) & (snr < bins[i + 1]))
                          for i in range(len(bins) - 1)}
-    out["by_site"] = {s: rm(o["site_name"] == s) for s in sorted(set(o["site_name"]))}
-    out["by_site_n"] = {s: int((o["site_name"] == s).sum()) for s in sorted(set(o["site_name"]))}
+    out["by_site"] = {s: rm(site_name == s) for s in sites}
+    out["by_site_n"] = {s: int((site_name == s).sum()) for s in sites}
     json.dump(out, open(C.OUT_DIR / "error_breakdown.json", "w"), indent=1)
 
     fig, axes = plt.subplots(1, 3, figsize=(14, 3.8), gridspec_kw={"width_ratios": [1, 1.2, 1.6]})
@@ -130,31 +130,29 @@ def error_breakdown(o, y, p):
         ax.bar(list(d), list(d.values()), color=BLUE)
         ax.axhline(out["overall_rmse"], color=ORANGE, ls="--", label="overall")
         ax.set_title(title); ax.set_ylabel("RMSE")
-        ax.tick_params(axis="x", rotation=rot)
-        for lbl in ax.get_xticklabels():
-            lbl.set_ha("right")
+        plt.setp(ax.get_xticklabels(), rotation=rot, ha="right")
     axes[0].legend()
     fig.tight_layout(); fig.savefig(FIG / "error_breakdown.png", dpi=150); plt.close(fig)
     return out
 
 
-def fig_importance():
-    d = np.load(C.OUT_DIR / "train_sim.npz")
-    Fb = np.load(C.OUT_DIR / "base_features.npz")["train"]
+def fig_importance(y):
+    with np.load(C.OUT_DIR / "base_features.npz") as z:
+        Fb = z["train"]
     rf = RandomForestRegressor(100, min_samples_leaf=3, max_features=0.33, max_samples=0.6, n_jobs=-1,
-                               random_state=0).fit(Fb, d["y"])
+                               random_state=0).fit(Fb, y)
     names = Fe.feature_names()
-    top = np.argsort(rf.feature_importances_)[::-1][:15][::-1]
+    order = np.argsort(rf.feature_importances_)[::-1][:15]           # most important first
     fig, ax = plt.subplots(figsize=(8, 5))
-    ax.barh([names[i] for i in top], rf.feature_importances_[top], color=BLUE)
+    ax.barh([names[i] for i in order[::-1]], rf.feature_importances_[order[::-1]], color=BLUE)
     ax.set_xlabel("Random-forest importance (impurity)"); ax.set_title("Top 15 features")
     fig.savefig(FIG / "feature_importance.png", dpi=150, bbox_inches="tight"); plt.close(fig)
-    return [names[i] for i in top[::-1]]
+    return [names[i] for i in order]
 
 
 def fig_test_distribution(y, name):
-    t = np.load(C.OUT_DIR / "test_preds.npz", allow_pickle=True)
-    p = np.mean([t[m] for m in name.split("+")], axis=0) if all(m in t.files for m in name.split("+")) else t[name]
+    with np.load(C.OUT_DIR / "test_preds.npz", allow_pickle=True) as t:
+        p = blend_mean(t, name)
     fig, ax = plt.subplots(figsize=(6.5, 3.8))
     bins = np.linspace(0, 1, 41)
     ax.hist(y, bins, density=True, alpha=.55, color=ORANGE, label=f"synthetic target (mean {y.mean():.2f})")
@@ -168,13 +166,13 @@ def fig_test_distribution(y, name):
 def main():
     FIG.mkdir(exist_ok=True)
     o = np.load(C.OUT_DIR / "oof.npz")
-    y = o["y"]
-    name, p = best_predictions(o)
+    y, name = o["y"], best_model_name()
+    p = blend_mean(o, name)                                          # OOF predictions are already clipped to [0, 1]
     print("best model for error analysis:", name)
     fig_pipeline(); fig_synthetic_example(); fig_model_comparison()
-    fig_pred_vs_true(y, np.clip(p, 0, 1), name)
-    eb = error_breakdown(o, y, np.clip(p, 0, 1))
-    top = fig_importance()
+    fig_pred_vs_true(y, p, name)
+    eb = error_breakdown(o, y, p)
+    top = fig_importance(y)
     test_mean = fig_test_distribution(y, name)
     print(json.dumps(eb, indent=1))
     print("top features:", top[:8])

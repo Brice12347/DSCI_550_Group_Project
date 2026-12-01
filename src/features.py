@@ -2,32 +2,22 @@
 
 All energy maths is done in linear units; dB is only used for per-minute levels and spectra shapes.
 """
-import sys
-from pathlib import Path
-
 import numpy as np
 from sklearn.cluster import KMeans
+from threadpoolctl import threadpool_limits
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import common as C  # noqa: E402
+import common as C
 
 F = C.FREQ
-GROUPS = {                                   # band masks over the 25 bands
-    "broadband": np.ones(C.N_BAND, bool),
-    "low": F <= 160,                         # 31.6-158.5 Hz
-    "mid": (F >= 199) & (F <= 1000),         # 200-1000 Hz
-    "high": F >= 1250,                       # 1.26-7.9 kHz
-}
-G_NAMES = list(GROUPS)
+GROUPS, G_NAMES, LOGF = C.GROUPS, C.G_NAMES, C.LOGF   # shared band groups / log-frequency axis
 THRESH = (3, 6, 10)
 PCTS = (10, 25, 50)
-LOGF = np.log10(F)
 
 
-def _slope(y, x, mask=None):
+def _slope(y, x):
     """Least-squares slope of y (n, bands) vs x, per row; NaN-safe (rows with <2 points -> 0)."""
     x = np.broadcast_to(x, y.shape).astype(float)
-    ok = np.isfinite(y) if mask is None else np.isfinite(y) & mask
+    ok = np.isfinite(y)
     n = ok.sum(1)
     xm = np.where(ok, x, 0).sum(1) / np.maximum(n, 1)
     ym = np.where(ok, y, 0).sum(1) / np.maximum(n, 1)
@@ -64,6 +54,9 @@ def feature_names():
     return names
 
 
+P25_COL = feature_names().index("excess share over p25 background, broadband")   # used by the rule baseline
+
+
 def base_features(X):
     """X: (n, 15, 25) dB with NaN. Returns (n, d) float32, all finite."""
     n = len(X)
@@ -88,27 +81,24 @@ def base_features(X):
         excess = {g: gdb[g] - np.nanmedian(gdb[g], axis=1, keepdims=True) for g in G_NAMES}
         for g in G_NAMES:
             srt = -np.sort(-np.where(np.isnan(excess[g]), -np.inf, excess[g]), axis=1)   # loudest first
-            feats.append(np.where(np.isfinite(srt), srt, 0.0))
+            feats.append(srt)                                         # -inf (missing minutes) is zeroed below
         for g in G_NAMES:
             feats.append(np.stack([np.nansum(excess[g] > t, axis=1) for t in THRESH], axis=1))
         feats.append(_rowcorr(gdb["low"], gdb["high"])[:, None])
 
-        tot = np.where(obs, E, 0).sum(axis=(1, 2))
+        gtot = {g: np.where(obs[..., m], E[..., m], 0).sum(axis=(1, 2)) for g, m in GROUPS.items()}
         for g in G_NAMES[1:]:
-            feats.append((np.where(obs[..., GROUPS[g]], E[..., GROUPS[g]], 0).sum(axis=(1, 2)) / tot)[:, None])
+            feats.append((gtot[g] / gtot["broadband"])[:, None])
 
-        bgs = {p: C.db2e(np.nanpercentile(X, p, axis=1, keepdims=True)) for p in PCTS}   # (n, 1, 25), once
+        # one q per call: a vectorised multi-q call differs in the last float bits, which would change results
+        bgs = [C.db2e(np.nanpercentile(X, p, axis=1, keepdims=True)) for p in PCTS]   # each (n, 1, 25)
         for g in G_NAMES:
             m = GROUPS[g]
-            gtot = np.where(obs[..., m], E[..., m], 0).sum(axis=(1, 2))
-            cols = []
-            for p in PCTS:
-                bg = bgs[p]
-                ex = np.where(obs[..., m], np.clip(E[..., m] - bg[..., m], 0, None), 0).sum(axis=(1, 2))
-                cols.append(ex / gtot)
+            cols = [np.where(obs[..., m], np.clip(E[..., m] - bg[..., m], 0, None), 0).sum(axis=(1, 2)) / gtot[g]
+                    for bg in bgs]
             feats.append(np.stack(cols, axis=1))
 
-        bb = np.where(minute_ok, C.e2db(Ebb), np.nan)
+        bb = gdb["broadband"]
         loud = np.nanargmax(np.where(np.isnan(bb), -np.inf, bb), axis=1)
         feats.append(X[np.arange(n), loud] - med)
         feats.append((~minute_ok).sum(axis=1, keepdims=True).astype(float))
@@ -136,7 +126,8 @@ class KMeansFeatures:
         rng = np.random.default_rng(self.seed)
         if len(rel) > self.max_minutes:
             rel = rel[rng.choice(len(rel), self.max_minutes, replace=False)]
-        self.km = KMeans(self.k, init="k-means++", n_init=4, random_state=self.seed).fit(rel)
+        with threadpool_limits(limits=1):          # multi-threaded float sums make k-means differ run to run
+            self.km = KMeans(self.k, init="k-means++", n_init=4, random_state=self.seed).fit(rel)
         return self
 
     def transform(self, X):

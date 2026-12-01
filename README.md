@@ -67,8 +67,30 @@ transforms to `Test.csv`. It does not fit, calibrate or pseudo-label on test dat
 | `src/train.py` | CV, per-model metrics, final fit, one submission per model |
 | `src/blend.py`, `src/predict.py`, `src/figures.py` | blending, inference, figures |
 
-Seeds are fixed (`SEED = 0` in `train.py`, `default_rng` seeds in `simulate.py`). Results are deterministic on the
-same library versions; the neural network can differ slightly across platforms.
+Seeds are fixed (`SEED = 0` in `train.py`, `default_rng` seeds in `simulate.py`). Two full runs of `train.py` give
+identical CV scores and test predictions on the same machine and library versions; the only differences are about
+1e-16 in the random forests (multi-threaded float sums). k-means is fit single-threaded on purpose: with several
+threads its cluster centres differ slightly each run, which changed the k-means MLP's test predictions by up to 0.3.
+
+`train.py` caches the features in `out/base_features.npz`. **Delete that file after changing `features.py` or the
+simulator**, otherwise stale features are used. Run scripts as `python src/<name>.py` from the repo root.
+
+## Cross-validation results (5-fold GroupKFold by site, synthetic labels)
+
+| Model | 1 - RMSE |
+|---|---|
+| Blend: MLP + MLP with k-means | 0.9182 |
+| MLP | 0.9199 |
+| MLP + k-means | 0.9093 |
+| Gradient boosting | 0.9012 |
+| Random forest + k-means | 0.8949 |
+| Random forest | 0.8928 |
+| Ridge | 0.8772 |
+| Mean baseline | 0.6867 |
+| Rule: p25 excess share | 0.6222 |
+
+Full metrics (RMSE, MAE, AUC, fold std, timing) are in `out/cv_results.csv` and `out/cv_folds.csv`. These scores are
+on our own synthetic labels, so the Zindi public score can differ.
 
 ## Data-use declarations (Zindi rules)
 
