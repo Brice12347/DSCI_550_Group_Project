@@ -49,11 +49,16 @@ export RUN=real REAL_FRAC=0.5                                  # separate out_re
 ## Inference only (uses saved weights, no training)
 
 ```bash
-.venv/bin/python src/predict.py         # -> submissions/sub_from_weights.csv (the final blend)
+.venv/bin/python src/predict.py         # -> submissions/all_models/sub_from_weights.csv (the final blend)
 ```
 
 `predict.py` loads `models/*.joblib` and `models/kmeans.joblib` and applies only fixed per-window feature
 transforms to `Test.csv`. It does not fit, calibrate or pseudo-label on test data.
+
+## Submissions
+
+`submissions/` holds the two files we upload to Zindi: `sub_mlp.csv` and `sub_final_blend.csv`. Every other model's
+submission, plus the weights-reproduction check, is in `submissions/all_models/`.
 
 ## Files
 

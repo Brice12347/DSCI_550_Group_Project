@@ -49,6 +49,7 @@ MODELS = {   # name -> (factory, uses k-means features)
     "mlp": (_mlp, False),
     "mlp_km": (_mlp, True),
 }
+UPLOAD = ("mlp",)   # per-model files uploaded to Zindi live in submissions/; all others in submissions/all_models/
 NOT_SAVED = ("rf", "rf_km")   # forests are hundreds of MB: scored and submitted, but no weights saved (not for predict.py)
 
 
@@ -58,7 +59,7 @@ def log(msg):
 
 def main():
     C.OUT_DIR.mkdir(exist_ok=True)
-    C.SUB_DIR.mkdir(exist_ok=True)
+    (C.SUB_DIR / "all_models").mkdir(parents=True, exist_ok=True)
     C.MODELS_DIR.mkdir(exist_ok=True)
     with np.load(C.OUT_DIR / "train_sim.npz") as d:
         X, y, site, site_name, ptype, snr = (d[k] for k in ("X", "y", "site", "site_name", "ptype", "snr"))
@@ -118,7 +119,7 @@ def main():
             joblib.dump(m, C.MODELS_DIR / f"{name}.joblib")
         p = test_preds[name] = np.clip(m.predict(B), 0, 1)
         del m
-        C.write_submission(ids, p, C.SUB_DIR / f"sub_{name}.csv")
+        C.write_submission(ids, p, (C.SUB_DIR if name in UPLOAD else C.SUB_DIR / "all_models") / f"sub_{name}.csv")
         log(f"final {name:<9} fit {final_times[name]:.0f}s  test mean {p.mean():.3f}")
     np.savez_compressed(C.OUT_DIR / "test_preds.npz", ids=ids, **test_preds)
     json.dump(final_times, open(C.OUT_DIR / "final_fit_seconds.json", "w"), indent=1)
