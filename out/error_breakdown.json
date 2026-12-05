@@ -1,0 +1,41 @@
+{
+ "overall_rmse": 0.05120288772475339,
+ "by_passage_type": {
+  "background only (zero label)": 0.041174907938874315,
+  "small craft": 0.05251821521831787,
+  "large ship": 0.05168074177216346
+ },
+ "by_snr_bin": {
+  "-15 to -12 dB": 0.04384721156022302,
+  "-12 to -9 dB": 0.04397830620239797,
+  "-9 to -6 dB": 0.0463679751346383,
+  "-6 to -3 dB": 0.047356900934671445,
+  "-3 to 0 dB": 0.049303259350449276,
+  "0 to 3 dB": 0.05433138900128134,
+  "3 to 6 dB": 0.07415342503790685
+ },
+ "by_site": {
+  "Bird Island": 0.04834482897079102,
+  "Cape Recife": 0.03687724251711546,
+  "Durban": 0.04266946384472641,
+  "Fish Hoek": 0.06136682175276254,
+  "Richards Bay": 0.05473512498897733,
+  "Riy Banks": 0.02238622823936248,
+  "Saldhana Bay": 0.04439772294119063,
+  "Sea Point": 0.03286094825941504,
+  "St Croix Island": 0.04261252010144738,
+  "St Francis": 0.07555086516231771
+ },
+ "by_site_n": {
+  "Bird Island": 6178,
+  "Cape Recife": 102,
+  "Durban": 5922,
+  "Fish Hoek": 578,
+  "Richards Bay": 12000,
+  "Riy Banks": 10,
+  "Saldhana Bay": 12000,
+  "Sea Point": 482,
+  "St Croix Island": 12000,
+  "St Francis": 6390
+ }
+}
