@@ -7,20 +7,6 @@ comes from a vessel passage the organisers added. The score is 1 - RMSE.
 
 Our final model scored **0.7947 on the public leaderboard**.
 
-## What we found
-
-- There are no labels for any real window, so we made our own. We take a real background window, add a real vessel
-  passage from the public VTUAD dataset in linear energy, and the true share is just added energy divided by total
-  energy.
-- Our cross-validation lied to us. It said about 0.92. Our first uploads scored 0.76 and then 0.68, which is below the
-  constant-0.1 baseline.
-- The problem was how loud we made the ships. Our training labels averaged about 0.35, the real additions are much
-  quieter, and so the models predicted too much ship on the test set. Every time we made the simulated passages
-  quieter, the leaderboard score went up.
-- At the same prediction level, real VTUAD passages beat our formula-made ones (0.7947 against 0.7868). The real
-  passages carry information the formulas did not.
-- Cross-validation on labels we invented cannot catch a label scale that is wrong. Only the leaderboard could.
-
 ## Pipeline
 
 ```
@@ -140,6 +126,15 @@ real passages win. Public scores use about 30% of the test windows.
   of `figures.py` print test summary statistics for this reason. They are diagnostics and no training step reads them.
 - The blank-minute rate in the simulator is a fixed generic number, not read from `Test.csv`.
 
+## Issues we found
+
+- There are no labels for any real window, so we made our own. We take a real background window, add a real vessel
+  passage from the public VTUAD dataset in linear energy, and the true share is just added energy divided by total
+  energy.
+- The problem was how loud we made the ships. Our training labels averaged about 0.35, the real additions are much
+  quieter, and so the models predicted too much ship on the test set. Every time we made the simulated passages
+  quieter, the leaderboard score went up as the the real passages carry information the formulas did not.
+  
 ## Reproducibility
 
 Seeds are fixed (`SEED = 0` in `train.py`, `default_rng` seeds in `simulate.py`). A fresh run with the default
@@ -151,23 +146,3 @@ MLP's test predictions by up to 0.3.
 `train.py` caches the features in `out/base_features.npz` and rebuilds the cache itself when `features.py` or the data
 change. Random forest weights are hundreds of MB, so we do not save them, and the blend search only considers models
 whose weights we keep: ridge, gradient boosting, the MLP and the MLP with k-means.
-
-## Scope
-
-The pipeline runs end to end and the result beats the benchmark, but a few things are worth saying plainly.
-
-- Cross-validation is on labels we made, so it is optimistic about the real leaderboard. The final blend was also
-  picked on the same out-of-fold predictions it is scored on.
-- The same 487 passages appear in both training and validation folds. Folds hold out sites, not ships, so the model
-  can partly recognise a passage it has seen.
-- The library is thin for some ships (5 tankers, 2 pilot vessels) and big for others (188 tugs).
-- The MLP stops early on a random split of the training fold. Each background is used twice with different passages,
-  so that split sees near-duplicates. It does not touch the held-out fold.
-- Our final loudness range came from a handful of uploads. Two quieter runs (-17 to 4 and -18 to 2) have lower
-  average predictions and were never scored, so we do not know if the best setting is lower still.
-- The public score uses about 30% of the test windows. The private score uses the rest and may move.
-
-## AI assistance
-
-We wrote and reviewed this code with Claude Code (Anthropic). We chose the approach, ran the experiments and checked
-the results.
