@@ -13,7 +13,7 @@ Our final model scored **0.7947 on the public leaderboard**.
  real backgrounds             real ship passages           models + validation
  10 site files ─► 15-min      VTUAD clips ─► 25-band       216 features + 8 k-means types
  windows (103,236)  ─┐        power series (487)     ─┐       8 models, 5-fold CV by site
-                     ├─► add passage in linear energy ─► 55,662 labelled windows ─► blend ─► Test.csv
+                     ├─► add passage in linear energy ├─► 55,662 labelled windows ─► blend ─► Test.csv
                      └─ label = added energy / total energy
 ```
 
