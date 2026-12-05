@@ -106,9 +106,6 @@ and what Zindi said. It is also in `results/sweep.csv`.
 | weak100 | -12 to 10 | 100% | 0.154 | 0.9157 | 0.9230 | 0.270 | 0.7686 |
 | weak0b | -15 to 6 | 0% | 0.093 | 0.9472 | 0.9495 | 0.139 | 0.7847 |
 | **weak100b (final)** | **-15 to 6** | **100%** | **0.083** | **0.9406** | **0.9488** | **0.188** | **0.7947** |
-| weak100c | -17 to 4 | 100% | 0.057 | 0.9532 | 0.9587 | 0.136 | not submitted |
-| weak100d | -18 to 2 | 100% | 0.040 | 0.9655 | 0.9688 | 0.099 | not submitted |
-| full50 | -8 to 18 | 50% | 0.349 | 0.8842 | 0.8926 | 0.342 | not submitted |
 
 The pattern is simple. The lower the average prediction, the better the score, and at the same average level the
 real passages win. Public scores use about 30% of the test windows.
