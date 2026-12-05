@@ -5,7 +5,7 @@ Can you tell how much of an underwater recording is a ship when nobody ever gave
 sound from a South African hydrophone, and we predict `share_added_vessel`: the fraction of the window's energy that
 comes from a vessel passage the organisers added. The score is 1 - RMSE.
 
-Our final model scored **0.7947 on the public leaderboard**. The organisers' constant guess of 0.1 scores 0.7539.
+Our final model scored **0.7947 on the public leaderboard**.
 
 ## What we found
 
