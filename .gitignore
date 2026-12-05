@@ -9,5 +9,8 @@ __pycache__/
 out*/*.npz
 out*/*.log
 *.log
-models*/
+models_*/
+out_*/
+figs_*/
+submissions_*/
 vtuad_data/

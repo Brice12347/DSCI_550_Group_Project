@@ -24,19 +24,8 @@ LABELS = {"mean": "Mean baseline", "rule_p25": "Rule: p25 excess share", "ridge"
           "rf_km": "Random forest + k-means", "hgb": "Gradient boosting", "mlp": "MLP", "mlp_km": "MLP + k-means"}
 
 
-def best_model_name():
-    """The final blend (e.g. 'mlp+mlp_km') if blend.py has run, else the best single model."""
-    bp = C.OUT_DIR / "blend_cv.json"
-    return json.load(open(bp))["best"] if bp.exists() else pd.read_csv(C.OUT_DIR / "cv_results.csv").iloc[0]["model"]
-
-
-def blend_mean(store, name):
-    """Equal-weight mean of the named models' predictions in `store` (a dict / NpzFile)."""
-    return np.mean([store[m] for m in name.split("+")], axis=0)
-
-
 def fig_pipeline():
-    steps = ["10 site\nparquet files", "15-min\nbackground\nwindows", "Simulated\nvessel passage\n(linear energy)",
+    steps = ["10 site\nparquet files", "15-min\nbackground\nwindows", "Real vessel\npassage added\n(linear energy)",
              "Exact label\n(share_added\n_vessel)", "216 window\nfeatures\n+ k-means++", "Models\n(ridge, RF,\nGBM, MLP)",
              "Site-held-out CV\n+ Test.csv"]
     fig, ax = plt.subplots(figsize=(13, 2.2))
@@ -64,7 +53,7 @@ def fig_synthetic_example():
             break
     Etot = Ebg + Eadd
     share = Eadd.sum() / Etot.sum()
-    panels = [("Real background", Ebg), ("Added passage (small craft)", Eadd), ("Combined window", Etot)]
+    panels = [("Real background", Ebg), ("Added passage (formula-simulated, illustration)", Eadd), ("Combined window", Etot)]
     fig, axes = plt.subplots(1, 3, figsize=(12, 3.4), sharey=True)
     for ax, (t, E) in zip(axes, panels):
         v = C.e2db(E)
@@ -115,7 +104,9 @@ def error_breakdown(o, y, p):
     out = {"overall_rmse": float(np.sqrt(np.mean((y - p) ** 2)))}
     out["by_passage_type"] = {n: rm(ptype == k) for k, n in [(0, "background only (zero label)"),
                                                              (1, "small craft"), (2, "large ship")]}
-    bins = [-8, -4, 0, 4, 8, 12, 18.01]                              # last edge just above the simulator's max SNR
+    lo, hi = S.P["snr_db"]                                           # bins follow the simulator's SNR range
+    bins = np.linspace(lo, hi, 8)
+    bins[-1] += 0.01                                                 # include passages at exactly the max SNR
     out["by_snr_bin"] = {f"{bins[i]:g} to {bins[i + 1]:.0f} dB": rm((snr >= bins[i]) & (snr < bins[i + 1]))
                          for i in range(len(bins) - 1)}
     out["by_site"] = {s: rm(site_name == s) for s in sites}
@@ -152,7 +143,7 @@ def fig_importance(y):
 
 def fig_test_distribution(y, name):
     with np.load(C.OUT_DIR / "test_preds.npz", allow_pickle=True) as t:
-        p = blend_mean(t, name)
+        p = C.blend_mean(t, name)
     fig, ax = plt.subplots(figsize=(6.5, 3.8))
     bins = np.linspace(0, 1, 41)
     ax.hist(y, bins, density=True, alpha=.55, color=ORANGE, label=f"synthetic target (mean {y.mean():.2f})")
@@ -166,8 +157,8 @@ def fig_test_distribution(y, name):
 def main():
     FIG.mkdir(exist_ok=True)
     o = np.load(C.OUT_DIR / "oof.npz")
-    y, name = o["y"], best_model_name()
-    p = blend_mean(o, name)                                          # OOF predictions are already clipped to [0, 1]
+    y, name = o["y"], C.best_model_name()
+    p = C.blend_mean(o, name)                                          # OOF predictions are already clipped to [0, 1]
     print("best model for error analysis:", name)
     fig_pipeline(); fig_synthetic_example(); fig_model_comparison()
     fig_pred_vs_true(y, p, name)

@@ -1,6 +1,8 @@
 """Step A8: 5-fold GroupKFold (by site) CV, final fit, and one submission per model."""
+import hashlib
 import json
 import time
+from pathlib import Path
 
 import joblib
 import numpy as np
@@ -53,6 +55,14 @@ UPLOAD = ("mlp",)   # per-model files uploaded to Zindi live in submissions/; al
 NOT_SAVED = ("rf", "rf_km")   # forests are hundreds of MB: scored and submitted, but no weights saved (not for predict.py)
 
 
+def cache_key(X, Xt):
+    """Fingerprint of everything the cached features depend on: features.py and the train/test windows."""
+    h = hashlib.sha1(Path(Fe.__file__).read_bytes())
+    for a in (X, Xt):
+        h.update(np.ascontiguousarray(a).tobytes())
+    return h.hexdigest()
+
+
 def log(msg):
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
@@ -65,14 +75,15 @@ def main():
         X, y, site, site_name, ptype, snr = (d[k] for k in ("X", "y", "site", "site_name", "ptype", "snr"))
     ids, Xt = C.load_test()
 
-    cache = C.OUT_DIR / "base_features.npz"     # delete this file after changing features.py or the simulator
-    if cache.exists():
+    cache, key, Fb = C.OUT_DIR / "base_features.npz", cache_key(X, Xt), None
+    if cache.exists():                                  # reused only if features.py and the data are unchanged
         with np.load(cache) as z:
-            Fb, Fb_t = z["train"], z["test"]
-    else:
+            if "key" in z.files and str(z["key"]) == key:
+                Fb, Fb_t = z["train"], z["test"]
+    if Fb is None:
         t = time.time()
         Fb, Fb_t = Fe.base_features(X), Fe.base_features(Xt)
-        np.savez_compressed(cache, train=Fb, test=Fb_t)
+        np.savez_compressed(cache, train=Fb, test=Fb_t, key=key)
         log(f"base features {Fb.shape} in {time.time() - t:.0f}s")
 
     oof = {m: np.zeros(len(y)) for m in MODELS}

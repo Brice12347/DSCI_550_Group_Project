@@ -1,8 +1,8 @@
 """Equal-weight blends evaluated on the pooled out-of-fold predictions; best one saved as sub_final_blend.csv.
 
 The best blend is chosen on the same OOF predictions it is scored on, so its CV score is slightly optimistic.
-Blends that include a random forest can be scored here, but predict.py can only reproduce blends of models
-whose weights train.py saved (everything except rf / rf_km).
+Only models whose weights train.py saves are candidates (rf / rf_km are not saved), so predict.py can always
+rebuild the chosen blend from models/.
 """
 import itertools
 import json
@@ -10,8 +10,9 @@ import json
 import numpy as np
 
 import common as C
+from train import NOT_SAVED
 
-CANDIDATES = ["ridge", "rf", "rf_km", "hgb", "mlp", "mlp_km"]
+CANDIDATES = [m for m in ("ridge", "rf", "rf_km", "hgb", "mlp", "mlp_km") if m not in NOT_SAVED]
 TOP = 10
 
 
@@ -33,7 +34,7 @@ def main():
     json.dump({"best": best, "best_metrics": results[best], "top10": dict(ranked[:TOP])},
               open(C.OUT_DIR / "blend_cv.json", "w"), indent=1)
 
-    share = np.mean([test[m] for m in best.split("+")], axis=0)
+    share = C.blend_mean(test, best)
     C.write_submission(ids, share, C.SUB_DIR / "sub_final_blend.csv")
     print(f"saved {C.SUB_DIR.name}/sub_final_blend.csv  (blend: {best})")
 

@@ -8,7 +8,6 @@ from threadpoolctl import threadpool_limits
 
 import common as C
 
-F = C.FREQ
 GROUPS, G_NAMES, LOGF = C.GROUPS, C.G_NAMES, C.LOGF   # shared band groups / log-frequency axis
 THRESH = (3, 6, 10)
 PCTS = (10, 25, 50)

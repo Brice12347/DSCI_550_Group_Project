@@ -1,0 +1,69 @@
+{
+ "RUN": "",
+ "P": {
+  "p_none": 0.1,
+  "p_second": 0.15,
+  "p_small": 0.75,
+  "small": {
+   "fp": [
+    1500,
+    8000
+   ],
+   "s_lo": [
+    0,
+    12
+   ],
+   "s_hi": [
+    0,
+    10
+   ],
+   "D": [
+    0.8,
+    6.0
+   ]
+  },
+  "large": {
+   "fp": [
+    50,
+    400
+   ],
+   "s_lo": [
+    0,
+    10
+   ],
+   "s_hi": [
+    -2,
+    12
+   ],
+   "D": [
+    3.0,
+    12.0
+   ]
+  },
+  "tau_frac": [
+   0.15,
+   1.0
+  ],
+  "texture_db": 1.5,
+  "jitter_db": 1.0,
+  "p_ambient": 0.5,
+  "ambient_below_db": [
+   20,
+   40
+  ],
+  "snr_db": [
+   -15.0,
+   6.0
+  ],
+  "artifact_db": 20,
+  "p_real": 1.0,
+  "stretch": [
+   0.5,
+   1.5
+  ],
+  "tilt_db_dec": 4.0,
+  "p_blank_minute": 0.03,
+  "site_cap": 6000,
+  "reuse": 2
+ }
+}

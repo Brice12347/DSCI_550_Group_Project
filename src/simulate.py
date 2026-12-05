@@ -3,6 +3,7 @@
 Real background window + simulated vessel passage added in LINEAR ENERGY.
 target share = sum(E_add over observed cells) / sum(E_total over observed cells).
 """
+import json
 import os
 
 import numpy as np
@@ -22,9 +23,9 @@ P = dict(
     jitter_db=1.0,          # per-cell lognormal jitter (dB)
     p_ambient=0.5,          # passage reference carries its own steady ambient floor
     ambient_below_db=(20, 40),
-    snr_db=(-8, 18),        # loudest passage minute vs background median broadband minute
+    snr_db=(float(os.environ.get("SNR_LO", -15)), float(os.environ.get("SNR_HI", 6))),   # loudest passage minute vs background median broadband minute
     artifact_db=20,         # drop backgrounds whose loudest minute is > 20 dB over the median
-    p_real=float(os.environ.get("REAL_FRAC", 0.0)),   # share of passages drawn from the real VTUAD library
+    p_real=float(os.environ.get("REAL_FRAC", 1.0)),   # share of passages drawn from the real VTUAD library
     stretch=(0.5, 1.5),     # time-stretch range applied to a real passage
     tilt_db_dec=4.0,        # random spectral tilt (+/- dB per decade around 1 kHz) applied to a real passage
     p_blank_minute=0.03,    # per-minute blanking probability: generic robustness augmentation, not fitted to the test
@@ -146,11 +147,22 @@ def simulate(Xbg, seed=0, lib=None):
 
 def main():
     C.OUT_DIR.mkdir(exist_ok=True)
+    lo, hi = P["snr_db"]
+    if not (lo <= hi and 0 <= P["p_real"] <= 1):
+        raise SystemExit(f"bad simulator settings: SNR range {P['snr_db']}, REAL_FRAC {P['p_real']}")
+    print(f"settings: RUN={C.RUN or '(default)'}  SNR {lo:g}..{hi:g} dB  real-passage share {P['p_real']:.0%}")
     lib = None
     if P["p_real"] > 0:
-        z = np.load(C.BASE_OUT / "vtuad_passages.npz")
+        lib_path = C.BASE_OUT / "vtuad_passages.npz"
+        if not lib_path.exists():
+            raise SystemExit(f"{lib_path} not found: run `python src/vtuad_library.py <vtuad_data folder>` first "
+                             "(see README), or set REAL_FRAC=0 for formula-only passages")
+        z = np.load(lib_path)
         lib = {"P": [z[f"p{i}"] for i in range(len(z["kind"]))], "kind": z["kind"]}
-        print(f"real passage library: {len(lib['P'])} passages, used for {P['p_real']:.0%} of additions")
+        print(f"real passage library: {len(lib['P'])} passages ({z['source'] if 'source' in z.files else 'unknown source'}), "
+              f"used for {P['p_real']:.0%} of additions")
+    with open(C.OUT_DIR / "sim_config.json", "w") as f:       # record which settings produced this train_sim.npz
+        json.dump({"RUN": C.RUN, "P": P}, f, indent=1)
     d = np.load(C.WINDOWS_NPZ)
     X, site = d["X"], d["site_id"]
     keep = screen_artifacts(X, P["artifact_db"])

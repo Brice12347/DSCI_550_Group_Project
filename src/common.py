@@ -4,7 +4,9 @@ Conventions
 - Test/synthetic windows are float32 arrays shaped (n, 15, 25): minute-major, band-minor.
 - Missing minutes are NaN (never 0). dB values are never averaged directly; use db2e / e2db.
 """
+import json
 import os
+import re
 from pathlib import Path
 
 import numpy as np
@@ -16,6 +18,8 @@ ACOUSTICS_DIR = ROOT / "South_African_Real_Acoustics" / "acoustics"
 BASE_OUT = ROOT / "out"                      # run-independent inputs (windows, VTUAD library) live here
 WINDOWS_NPZ = BASE_OUT / "windows.npz"
 RUN = os.environ.get("RUN", "")              # optional experiment tag: separate out_/models_/submissions_/figs_ dirs
+if RUN and not re.fullmatch(r"[A-Za-z0-9_-]+", RUN):
+    raise ValueError(f"RUN must be letters, digits, - or _ (got {RUN!r})")
 _sfx = f"_{RUN}" if RUN else ""
 OUT_DIR = ROOT / f"out{_sfx}"
 SUB_DIR = ROOT / f"submissions{_sfx}"
@@ -157,3 +161,17 @@ def write_submission(ids, share, path):
     if len(sub) != len(sample) or not (np.isfinite(vals).all() and ((vals >= 0) & (vals <= 1)).all()):
         raise ValueError("invalid submission: wrong row count, non-finite or out-of-range values")
     sub.to_csv(path, index=False)
+
+
+def blend_mean(store, name):
+    """Equal-weight mean of the named models' predictions in `store` (a dict / NpzFile); name like 'ridge+mlp'."""
+    return np.mean([store[m] for m in name.split("+")], axis=0)
+
+
+def best_model_name():
+    """The final blend (e.g. 'ridge+mlp+mlp_km') if blend.py has run, else the best single model from CV."""
+    bp = OUT_DIR / "blend_cv.json"
+    if bp.exists():
+        with open(bp) as f:
+            return json.load(f)["best"]
+    return pd.read_csv(OUT_DIR / "cv_results.csv").iloc[0]["model"]
